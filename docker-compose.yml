@@ -1,0 +1,77 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: salesflow-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: salesflow
+      POSTGRES_PASSWORD: salesflow_dev
+      POSTGRES_DB: salesflow
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U salesflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: development
+    container_name: salesflow-backend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgresql://salesflow:salesflow_dev@postgres:5432/salesflow
+      JWT_SECRET: dev-secret-change-in-production
+      PYTHON_SERVICE_URL: http://python-services:8000
+      NODE_ENV: development
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./backend:/app
+      - /app/node_modules
+
+  python-services:
+    build:
+      context: ./python-services
+      dockerfile: Dockerfile
+      target: development
+    container_name: salesflow-python
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: postgresql://salesflow:salesflow_dev@postgres:5432/salesflow
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./python-services:/app
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: development
+    container_name: salesflow-frontend
+    restart: unless-stopped
+    ports:
+      - "5173:5173"
+    environment:
+      VITE_API_URL: http://localhost:3000
+      VITE_PYTHON_URL: http://localhost:8000
+    depends_on:
+      - backend
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+
+volumes:
+  postgres_data:

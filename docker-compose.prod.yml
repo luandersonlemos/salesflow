@@ -1,0 +1,62 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: salesflow-db
+    restart: always
+    environment:
+      POSTGRES_USER: salesflow
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-salesflow_prod}
+      POSTGRES_DB: salesflow
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U salesflow"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: production
+    container_name: salesflow-backend
+    restart: always
+    environment:
+      DATABASE_URL: postgresql://salesflow:${DB_PASSWORD:-salesflow_prod}@postgres:5432/salesflow
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
+      PYTHON_SERVICE_URL: http://python-services:8000
+      NODE_ENV: production
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  python-services:
+    build:
+      context: ./python-services
+      dockerfile: Dockerfile
+      target: production
+    container_name: salesflow-python
+    restart: always
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: production
+      args:
+        VITE_API_URL: ""
+        VITE_PYTHON_URL: "/python"
+    container_name: salesflow-frontend
+    restart: always
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+      - python-services
+
+volumes:
+  postgres_data:
